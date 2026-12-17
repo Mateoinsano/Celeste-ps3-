@@ -1,0 +1,83 @@
+name: Build PS3 RSXKit demo
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/rsxkit-demo.yml"
+      - "README.md"
+  pull_request:
+    paths:
+      - ".github/workflows/rsxkit-demo.yml"
+      - "README.md"
+
+permissions:
+  contents: read
+
+jobs:
+  build-rsxkit-demo:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@v4
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl git make
+
+      - name: Download PS3DEV SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          asset="ps3dev-linux-x86_64.tar.gz"
+          release="$(gh api repos/ps3dev/ps3dev/releases --jq '
+            map(select(.prerelease and (.draft | not)))
+            | sort_by(.published_at) | reverse
+            | map(select(any(.assets[]; .name == "ps3dev-linux-x86_64.tar.gz")))
+            | .[0] // empty
+            | "\(.tag_name) \(.assets[] | select(.name == "ps3dev-linux-x86_64.tar.gz") | .browser_download_url)"
+          ')"
+          if [ -z "$release" ]; then
+            echo "::error::No PS3DEV Linux x86_64 SDK prerelease asset was found."
+            exit 1
+          fi
+          read -r tag url <<< "$release"
+          echo "Using PS3DEV SDK release: $tag"
+          curl -fsSL "$url" | tar xz -C .
+          test -x ./ps3dev/ppu/bin/ppu-gcc
+          echo "PS3DEV=$GITHUB_WORKSPACE/ps3dev" >> "$GITHUB_ENV"
+          echo "PSL1GHT=$GITHUB_WORKSPACE/ps3dev" >> "$GITHUB_ENV"
+          echo "$GITHUB_WORKSPACE/ps3dev/bin" >> "$GITHUB_PATH"
+          echo "$GITHUB_WORKSPACE/ps3dev/ppu/bin" >> "$GITHUB_PATH"
+          ./ps3dev/ppu/bin/ppu-gcc --version | head -n 1
+
+      - name: Install NVIDIA Cg Toolkit
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cg"
+          curl -fsSL https://developer.download.nvidia.com/cg/Cg_3.1/Cg-3.1_April2012_x86_64.tgz | tar xz -C "$RUNNER_TEMP/cg"
+          test -f "$RUNNER_TEMP/cg/usr/lib64/libCg.so"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/cg/usr/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+
+      - name: Check out RSXKit
+        run: |
+          git clone --depth 1 https://github.com/ricowp81/rsxkit.git "$RUNNER_TEMP/rsxkit"
+
+      - name: Build RSXKit demo PKG
+        run: |
+          set -euo pipefail
+          make -C "$RUNNER_TEMP/rsxkit/examples/rsxkit-demo" pkg V=1
+          find "$RUNNER_TEMP/rsxkit/examples/rsxkit-demo/build" -maxdepth 1 -type f -printf '%f %s bytes\n'
+
+      - name: Upload PS3 demo artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rsxkit-ps3-demo
+          path: |
+            ${{ runner.temp }}/rsxkit/examples/rsxkit-demo/build/*.pkg
+            ${{ runner.temp }}/rsxkit/examples/rsxkit-demo/build/*.elf
+            ${{ runner.temp }}/rsxkit/examples/rsxkit-demo/build/*.self
+          if-no-files-found: error
+          retention-days: 14
