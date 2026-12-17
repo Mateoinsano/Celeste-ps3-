@@ -31,13 +31,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          asset="ps3dev-linux-x86_64.tar.gz"
+          asset="ps3dev-linux-X64.tar.gz"
           release="$(gh api repos/ps3dev/ps3dev/releases --jq '
             map(select(.prerelease and (.draft | not)))
             | sort_by(.published_at) | reverse
-            | map(select(any(.assets[]; .name == "ps3dev-linux-x86_64.tar.gz")))
+            | map(select(any(.assets[]; .name == "ps3dev-linux-X64.tar.gz")))
             | .[0] // empty
-            | "\(.tag_name) \(.assets[] | select(.name == "ps3dev-linux-x86_64.tar.gz") | .browser_download_url)"
+            | "\(.tag_name) \(.assets[] | select(.name == "ps3dev-linux-X64.tar.gz") | .browser_download_url)"
           ')"
           if [ -z "$release" ]; then
             echo "::error::No PS3DEV Linux x86_64 SDK prerelease asset was found."
